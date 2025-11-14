@@ -1,0 +1,42 @@
+# Build directories
+build/
+builds/
+Builds/
+
+# IDE files
+.vscode/
+.idea/
+*.xcodeproj
+*.xcworkspace
+*.user
+*.suo
+*.filters
+
+# macOS
+.DS_Store
+._*
+
+# Compiled files
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+
+# Plugin binaries (generated during build)
+*.vst3
+*.component
+*.app
+
+# Logs
+*.log
+debug.log
+crash.log
+
+# Temporary files
+*~
+*.swp
+*.tmp
+

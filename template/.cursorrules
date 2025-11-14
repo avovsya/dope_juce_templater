@@ -1,0 +1,227 @@
+# JUCE Plugin Development - Cursor AI Agent Rules
+
+## Project Overview
+This is a JUCE-based audio plugin template with modern architecture patterns for state management, parameter handling, and UI organization.
+
+## Core Architecture Principles
+- **Single Responsibility Principle**: Each class has one clear purpose
+- **Component-Based Design**: UI broken into focused, reusable components
+- **Listener Pattern**: Components communicate through well-defined interfaces
+- **Centralized State Management**: State managed by dedicated managers
+- **Separation of Concerns**: Clear boundaries between UI, audio, and state logic
+
+## Plugin Structure
+
+### Audio Processing Layer
+- **`PluginProcessor`**: Main audio processor, coordinates all engines
+- **`TempoSync`**: Synchronizes with host tempo and transport
+- **`ParameterManager`**: Defines and manages APVTS parameters
+
+### UI Layer
+- **`PluginEditor`**: Main editor, coordinates all UI components
+- **`LayoutManager`**: Handles all UI layout calculations and component positioning
+- **`ParameterIntegration`**: Manages APVTS parameter attachments and UI synchronization
+- **`EditorStateManager`**: Manages transient UI state and UI synchronization
+- **`StateManager`**: Manages persisted plugin state (saved to disk)
+
+## Development Rules
+
+### Code Organization
+- **Follow Single Responsibility Principle**: Each class should have one clear purpose
+- **Use Component-Based Architecture**: Break UI into focused, reusable components
+- **Implement Listener Patterns**: Use listener interfaces for component communication
+- **Centralize State Management**: Use dedicated managers for complex state
+- **Maintain Clear Separation**: Keep UI, audio, and state logic separate
+
+### Parameter Management (APVTS)
+- **Use `ParameterIntegration`**: All parameter attachments should go through this class
+- **Leverage `ParameterManager`**: Define parameters in `ParameterManager::createParameterLayout()`
+- **Avoid Manual Attachments**: Don't create parameter attachments directly in components
+- **Use APVTS Consistently**: All automatable parameters MUST go through APVTS
+
+### State Management (CRITICAL)
+
+#### Clean State Separation
+- **StateManager**: ONLY for persisted state (saved to disk)
+  - All user-modifiable settings, patterns, values
+  - Thread-safe via ValueTree, accessible from audio and UI threads
+  - Single source of truth for all persisted state
+- **EditorStateManager**: ONLY for transient state (runtime UI feedback)
+  - Current step indicator, playing note highlight, playhead position
+  - MIDI indicators, UI sync flags
+  - Never persisted, UI thread only
+- **Derived State**: No storage needed
+  - Values derived from other state (e.g., playing = tempoSync.isPlaying())
+
+#### StateManager Integration (MANDATORY)
+- **ALL components MUST implement `StateManager::Listener`** for persisted state
+- **Write to StateManager**: `stateManager->setProperty()`
+- **Listen to changes**: Override `stateChanged(const juce::Identifier& property)`
+- **Auto-sync**: Components update themselves when StateManager notifies
+- **No manual sync**: Never call component setters directly for state restoration
+
+#### State Flow Pattern (MANDATORY)
+```
+User Action → Component → StateManager.setProperty() → ValueTree updated
+StateManager → Notifies listeners → Components read and update themselves
+```
+
+#### State Restoration Pattern (MANDATORY)
+**Components MUST restore themselves via StateManager::Listener::stateChanged()**
+
+```cpp
+// CORRECT ✅
+void MyComponent::stateChanged(const juce::Identifier& property) {
+    if (property == StateIDs::MY_PROPERTY) {
+        // Directly update internal state WITHOUT triggering StateManager writes
+        myInternalState = stateManager->getMyProperty();
+        repaint();
+    }
+}
+
+// WRONG ❌ - Creates notification loop
+for (int i = 0; i < count; ++i) {
+    myComponent.setValue(i, stateManager->getValue(i));  // Calls setter!
+}
+```
+
+**PluginEditor initialization:**
+```cpp
+// After all components are constructed
+parameterIntegration.updateUIFromParameters();  // Restore APVTS
+stateManager.triggerInitialStateNotifications();  // Restore StateManager state
+```
+
+#### Anti-Patterns (FORBIDDEN)
+- ❌ **Don't store persisted state locally** - Use StateManager
+- ❌ **Don't cache state in components** - Read from StateManager
+- ❌ **Don't manually sync components** - Use listener pattern
+- ❌ **Don't mix persisted and transient state** - Clear separation
+- ❌ **Don't call component setters for state restoration** - Update internal state directly
+
+### Layout Management
+- **Use `LayoutManager`**: All layout calculations should go through this class
+- **Delegate to LayoutManager**: `PluginEditor::resized()` should call layout methods
+- **Keep Layout Logic Centralized**: Don't scatter layout code across components
+
+### Component Communication
+- **Use Listener Interfaces**: Define clear interfaces for component communication
+- **Avoid Direct Component Access**: Don't access other components directly
+- **Implement Proper Cleanup**: Remove listeners in destructors
+- **Use Event-Driven Architecture**: Components should react to events, not poll
+
+### File Organization
+- **One Class Per File**: Each class should have its own .h and .cpp files
+- **Use Descriptive Names**: File names should clearly indicate their purpose
+- **Group Related Classes**: Keep related functionality together
+- **Update CMakeLists.txt**: Always add new source files to build system
+
+### Error Handling
+- **Validate Inputs**: Always validate parameters and inputs
+- **Use RAII**: Proper resource management with constructors/destructors
+- **Handle Edge Cases**: Consider boundary conditions and error states
+- **Provide Meaningful Errors**: Error messages should be helpful for debugging
+
+### State Persistence (CRITICAL)
+
+#### StateManager (Persisted State)
+- **ALWAYS Implement State Persistence**: Every user-modifiable state MUST be saved/restored
+- **Use StateManager**: All persisted state goes through StateManager (ValueTree-based)
+- **Use APVTS for Parameters**: All plugin parameters must go through APVTS
+- **Write to StateManager**: Components call `stateManager->setProperty()`
+- **Test Editor Lifecycle**: State must persist when editor is closed/reopened
+- **Never Lose State**: State must survive plugin reload, project save/load
+
+#### EditorStateManager (Transient State)
+- **Never Persist Transient State**: EditorStateManager state is runtime-only
+- **Use for UI Feedback**: Current step, playing note, MIDI indicators
+- **High-Frequency Updates**: Playhead position, step indicators
+- **UI Thread Only**: Never access from audio thread
+
+#### Editor State Restoration Checklist (MANDATORY)
+1. **Add to ParameterIntegration::updateUIFromParameters()** - MUST restore UI on editor reopen
+2. **Component implements StateManager::Listener** - For automatic state change handling
+3. **Add to StateManager::triggerInitialStateNotifications()** - MUST notify listeners
+4. **Test editor close/reopen** - Verify state restores correctly
+
+## Common Patterns
+
+### Adding New APVTS Parameters
+1. Define parameter ID in `ParameterManager`
+2. Add to `createParameterLayout()`
+3. Add getter method
+4. Use `ParameterIntegration` to attach to UI
+5. Add to `updateUIFromParameters()`
+6. Test persistence
+
+### Adding New StateManager Properties
+1. Add identifier to `StateIDs` namespace
+2. Add getter/setter to `StateManager`
+3. Update `initializeState()` with defaults
+4. Update serialization (`getStateTree()`/`loadStateTree()`)
+5. Add to `triggerInitialStateNotifications()`
+6. Components implement `StateManager::Listener`
+7. Test persistence
+
+### Adding New UI Components
+1. Create component class inheriting from `juce::Component`
+2. Implement `paint()` and `resized()`
+3. Add to `PluginEditor`
+4. Add to `LayoutManager`
+5. Connect parameters via `ParameterIntegration`
+6. Test in standalone app
+
+## Anti-Patterns to Avoid
+
+- ❌ **Don't create monolithic components** - Break down large components
+- ❌ **Don't access components directly** - Use StateManager
+- ❌ **Don't scatter parameter attachments** - Use `ParameterIntegration`
+- ❌ **Don't mix UI and audio logic** - Keep concerns separate
+- ❌ **Don't hardcode layout calculations** - Use `LayoutManager`
+- ❌ **Don't forget cleanup** - Remove listeners and free resources
+- ❌ **Don't forget state persistence** - All user state must survive editor close
+- ❌ **Don't call component setters for restoration** - Update internal state directly
+
+## Build and Testing
+
+### Build Commands
+- **Build Mac**: `./Scripts/build.sh` (Debug) or `./Scripts/build.sh --release`
+- **Build iOS**: `./Scripts/build_ios.sh` (Experimental - generates Xcode project)
+- **Deploy**: `./Scripts/deploy.sh` (Copies to system directories)
+
+### Testing Checklist
+- [ ] Builds without errors or warnings
+- [ ] Standalone app launches successfully
+- [ ] VST3 loads in DAW
+- [ ] All UI controls work correctly
+- [ ] Parameter changes persist across sessions
+- [ ] State persists when editor closed/reopened
+- [ ] Works correctly without editor open (headless)
+- [ ] No memory leaks or crashes
+
+## Key Files
+
+### Core Architecture
+- `Source/PluginProcessor.h/cpp` - Main audio processor
+- `Source/PluginEditor.h/cpp` - Main UI editor
+- `Source/ParameterManager.h/cpp` - APVTS parameter definitions
+- `Source/StateManager.h/cpp` - Persisted state management
+- `Source/EditorStateManager.h/cpp` - Transient state management
+- `Source/TempoSync.h/cpp` - Tempo synchronization
+- `Source/ParameterIntegration.h/cpp` - Parameter attachments
+- `Source/LayoutManager.h/cpp` - UI layout management
+- `Source/LookAndFeel.h/cpp` - Custom appearance
+
+## Best Practices Summary
+
+1. **State Management**: Use StateManager for persisted state, EditorStateManager for transient
+2. **Parameters**: All automatable params through APVTS
+3. **Layout**: Centralize in LayoutManager
+4. **Communication**: Use listener patterns, not direct access
+5. **Testing**: Test with editor closed, in DAW, standalone
+6. **Cleanup**: Always remove listeners in destructors
+7. **Persistence**: All user state must survive editor close/reopen
+8. **Thread Safety**: StateManager is thread-safe, EditorStateManager is UI-only
+
+This architecture provides a solid foundation for professional JUCE plugin development.
+
